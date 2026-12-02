@@ -472,11 +472,12 @@ impl DeviceStore {
     /// authenticate a verified device ([`StatefulDevice::verified`]).
     pub(super) fn observe(
         &self,
-        device: DiscoveredDevice,
+        mut device: DiscoveredDevice,
         observation: Observation,
         announcement: Option<Announcement>,
         timestamp: SystemTime,
     ) -> (Option<DiscoveryEvent>, StatefulDevice) {
+        device.fingerprint = device.fingerprint.to_ascii_uppercase();
         let mut devices = self.devices.lock().unwrap();
         let index = match devices
             .iter()
@@ -529,6 +530,7 @@ impl DeviceStore {
         timestamp: SystemTime,
     ) -> Option<Option<DiscoveryEvent>> {
         let mut devices = self.devices.lock().unwrap();
+        let fingerprint = fingerprint.to_ascii_uppercase();
         let known = devices
             .iter_mut()
             .find(|known| known.device.fingerprint == fingerprint)?;
@@ -560,6 +562,7 @@ impl DeviceStore {
 
     /// The confirmed device with the given fingerprint.
     pub(super) fn by_fingerprint(&self, fingerprint: &str) -> Option<StatefulDevice> {
+        let fingerprint = fingerprint.to_ascii_uppercase();
         self.devices
             .lock()
             .unwrap()
@@ -1283,5 +1286,60 @@ mod tests {
         fail(&store, device("a", "10.0.0.10"));
 
         assert!(!store.by_fingerprint("a").unwrap().verified);
+    }
+
+    /// Fingerprints are normalized to uppercase, so a device whose register
+    /// request body carried a lowercase fingerprint (which the server accepts
+    /// case-insensitively) is still merged with the same device discovered via
+    /// multicast (which always uses uppercase).
+    #[test]
+    fn test_case_insensitive_fingerprint_dedup() {
+        let store = DeviceStore::new();
+
+        reach(&store, device("abc123", "192.168.0.10"));
+        let lower = DiscoveredDevice {
+            fingerprint: "ABC123".to_string(),
+            ..device("abc123", "192.168.0.20")
+        };
+        reach(&store, lower);
+
+        let devices = store.devices();
+        assert_eq!(devices.len(), 1, "devices with the same fingerprint in different case must be one");
+        let known = &devices[0];
+        assert_eq!(known.device.fingerprint, "ABC123");
+
+        let mut hosts: Vec<&str> = known.channels.keys().map(channel_host).collect();
+        hosts.sort();
+        assert_eq!(hosts, ["192.168.0.10", "192.168.0.20"]);
+    }
+
+    /// Looking up by a lowercase fingerprint must find the device whose
+    /// fingerprint was stored in uppercase.
+    #[test]
+    fn test_case_insensitive_fingerprint_lookup() {
+        let store = DeviceStore::new();
+
+        reach(&store, device("ABC123", "192.168.0.10"));
+
+        assert!(store.by_fingerprint("abc123").is_some());
+        assert!(store.by_fingerprint("ABC123").is_some());
+        assert!(store.by_fingerprint("aBc123").is_some());
+    }
+
+    /// report_outbound also normalizes the fingerprint.
+    #[test]
+    fn test_report_outbound_case_insensitive() {
+        let store = DeviceStore::new();
+        let now = SystemTime::now();
+
+        reach(&store, device("ABC123", "192.168.0.10"));
+
+        let event = store.report_outbound(
+            "abc123",
+            channel("192.168.0.10", 53317),
+            Ok(()),
+            now,
+        );
+        assert!(matches!(event, Some(Some(DiscoveryEvent::Updated { .. }))));
     }
 }

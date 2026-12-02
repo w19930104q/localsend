@@ -563,6 +563,7 @@ impl RsDiscovery {
 /// The device with the given fingerprint that was heard announcing itself
 /// but never confirmed.
 fn unconfirmed_device(handle: &DiscoveryHandle, fingerprint: &str) -> Option<StatefulDevice> {
+    let fingerprint = fingerprint.to_ascii_uppercase();
     handle
         .unconfirmed_devices()
         .into_iter()
