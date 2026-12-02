@@ -704,9 +704,19 @@ Future<void> _handleFileUpload({
       );
     }
   } catch (e, st) {
-    // The incomplete file is kept: a retry of this file overwrites it, and
-    // otherwise it stays behind as the partial file of a failed transfer.
     _logger.severe('Failed to save file', e, st);
+
+    // Delete the partial file so it does not look like a successful transfer.
+    final path = target.path;
+    if (path != null) {
+      try {
+        await File(path).delete();
+        _logger.info('Deleted partial file: $path');
+      } catch (deleteError) {
+        _logger.warning('Could not delete partial file $path: $deleteError');
+      }
+    }
+
     emitFailed(e);
     return;
   }

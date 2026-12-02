@@ -116,6 +116,15 @@ pub(crate) async fn save_req_to_target(
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
     // result channel is answered by this function once the complete outcome
     // (including the checksum verification) is known.
+
+    // Keep a copy of the path for cleanup when the transfer fails partway
+    // (e.g. the sender disconnected). Hash mismatches are not cleaned up:
+    // the file is complete and the sender may retry with the same token.
+    let cleanup_path: Option<PathBuf> = match &target {
+        FileUploadTarget::Path { path, .. } => Some(path.clone()),
+        _ => None,
+    };
+
     let (binary_tx, result_rx, app_result_tx) = match target {
         FileUploadTarget::Stream {
             binary_tx,
@@ -235,6 +244,17 @@ pub(crate) async fn save_req_to_target(
 
         (SaveResult::Success, None)
     };
+
+    // Clean up the partial file when the transfer failed (not hash mismatch).
+    if result == SaveResult::Failed {
+        if let Some(path) = &cleanup_path {
+            if let Err(e) = tokio::fs::remove_file(path).await {
+                tracing::warn!("Failed to clean up partial file {}: {e}", path.display());
+            } else {
+                tracing::info!("Cleaned up partial file {}", path.display());
+            }
+        }
+    }
 
     if let Some(app_result_tx) = app_result_tx {
         let _ = app_result_tx.send(match error {
