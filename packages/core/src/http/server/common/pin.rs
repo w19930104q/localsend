@@ -20,13 +20,6 @@ pub(crate) async fn check_pin(
     };
 
     let mut attempts = pin_attempts.lock().await;
-    let count = attempts.get(&ip).copied().unwrap_or(0);
-    if count >= MAX_PIN_ATTEMPTS {
-        return Err(AppError::Message(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many requests".to_string(),
-        ));
-    }
 
     match query.get("pin") {
         Some(pin) if pin == required_pin => {
@@ -34,15 +27,31 @@ pub(crate) async fn check_pin(
             Ok(())
         }
         Some(_) => {
+            let count = attempts.get(&ip).copied().unwrap_or(0);
+            if count >= MAX_PIN_ATTEMPTS {
+                return Err(AppError::Message(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Too many requests".to_string(),
+                ));
+            }
             attempts.put(ip, count + 1);
             Err(AppError::Message(
                 StatusCode::UNAUTHORIZED,
                 "Invalid PIN".to_string(),
             ))
         }
-        None => Err(AppError::Message(
-            StatusCode::UNAUTHORIZED,
-            "PIN required".to_string(),
-        )),
+        None => {
+            let count = attempts.get(&ip).copied().unwrap_or(0);
+            if count >= MAX_PIN_ATTEMPTS {
+                return Err(AppError::Message(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Too many requests".to_string(),
+                ));
+            }
+            Err(AppError::Message(
+                StatusCode::UNAUTHORIZED,
+                "PIN required".to_string(),
+            ))
+        }
     }
 }
