@@ -559,6 +559,37 @@ class IsolateHttpServerFileDownloadTargetAction extends ReduxAction<IsolateContr
 /// for the file content could be resolved. The web client receives an error
 /// response for this file.
 /// Does nothing if the download was already answered with a
+/// Removes a web download session from the Rust server, e.g. because the user
+/// closed it on the sending side.
+class IsolateHttpServerCancelWebSessionAction extends ReduxAction<IsolateController, ParentIsolateState> {
+  final String sessionId;
+
+  IsolateHttpServerCancelWebSessionAction({
+    required this.sessionId,
+  });
+
+  @override
+  ParentIsolateState reduce() {
+    final connection = state.httpServer;
+    if (connection == null) {
+      throw StateError('httpServer is not initialized');
+    }
+
+    connection.sendToIsolate(
+      SendToIsolateData(
+        syncState: null,
+        data: IsolateTask(
+          data: HttpServerCancelWebSessionTask(
+            sessionId: sessionId,
+          ),
+        ),
+      ),
+    );
+
+    return state;
+  }
+}
+
 /// [IsolateHttpServerFileDownloadTargetAction].
 class IsolateHttpServerFailFileDownloadAction extends ReduxAction<IsolateController, ParentIsolateState> {
   final String sessionId;

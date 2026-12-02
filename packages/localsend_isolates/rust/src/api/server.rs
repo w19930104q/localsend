@@ -94,6 +94,12 @@ pub enum RsServerEvent {
         file: FileDto,
     },
 
+    /// A web download session has been removed by the application,
+    /// e.g. because the user closed it on the sending side.
+    WebSessionEnd {
+        session_id: String,
+    },
+
     /// Another application instance requested the running application to show itself
     /// via `POST /api/localsend/v2/show`.
     Show {
@@ -479,6 +485,11 @@ impl RsHttpServer {
                 })
                 .is_ok()
             }
+
+            WebDownloadEvent::SessionEnd { session_id } => {
+                sink.add(RsServerEvent::WebSessionEnd { session_id })
+                    .is_ok()
+            }
         }
     }
 
@@ -676,6 +687,15 @@ impl RsHttpServer {
             .lock()
             .await
             .retain(|(sid, _), _| sid != &session_id);
+    }
+
+    /// Removes a web download session, e.g. because the user closed it
+    /// on the sending side. The session is removed from the server's state
+    /// and a [RsServerEvent::WebSessionEnd] event is emitted.
+    ///
+    /// Returns  when a session was actually removed.
+    pub async fn cancel_web_session(&self, session_id: String) -> bool {
+        self.instance.handle.cancel_web_session(&session_id).await
     }
 
     /// Stops the server.

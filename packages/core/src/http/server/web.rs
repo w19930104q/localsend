@@ -17,6 +17,8 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_stream::StreamExt;
 
@@ -62,6 +64,13 @@ pub enum WebDownloadEvent {
 
         /// Channel to provide the content of the file being downloaded.
         content_tx: oneshot::Sender<FileContent>,
+    },
+
+    /// A download session has been removed by the application,
+    /// e.g. because the user closed it. The application should remove
+    /// the corresponding session from its state.
+    SessionEnd {
+        session_id: String,
     },
 }
 
@@ -203,6 +212,27 @@ pub(crate) struct WebDownloadState {
 }
 
 impl WebDownloadState {
+/// How long an accepted web download session stays valid without activity.
+pub(crate) const WEB_SESSION_TTL: Duration = Duration::from_secs(300);
+
+    /// Removes a download session and emits a [WebDownloadEvent::SessionEnd] event.
+    /// Returns `true` when a session was actually removed.
+    pub(crate) async fn remove_session(&self, session_id: &str) -> bool {
+        let removed = {
+            let mut sessions = self.sessions.lock().await;
+            sessions.remove(session_id).is_some()
+        };
+        if removed {
+            let _ = self
+                .event_tx
+                .send(WebDownloadEvent::SessionEnd {
+                    session_id: session_id.to_string(),
+                })
+                .await;
+        }
+        removed
+    }
+
     pub(crate) fn new(config: WebDownloadConfig) -> Self {
         Self {
             files: config.files,
@@ -278,6 +308,9 @@ pub(crate) struct WebDownloadSession {
 
     /// `false` while the prepare-download request is waiting for the application's decision.
     accepted: bool,
+
+    /// When the session was accepted. Used for expiry.
+    accepted_at: Option<Instant>,
 }
 
 pub(crate) fn index(state: &AppState) -> Response<BoxedBody> {
@@ -314,13 +347,26 @@ pub(crate) async fn prepare_download(
     let query = parse_query(req.uri().query());
 
     // An accepted client can re-fetch the file list (e.g. page reload).
+    // Sessions expire after [WEB_SESSION_TTL] of inactivity.
     if let Some(session_id) = query.get("sessionId") {
-        let sessions = web.sessions.lock().await;
-        let valid = sessions
-            .get(session_id)
-            .is_some_and(|session| session.accepted && session.ip == client_info.ip);
+        let mut sessions = web.sessions.lock().await;
+        let valid = sessions.get(session_id).is_some_and(|session| {
+            if !session.accepted || session.ip != client_info.ip {
+                return false;
+            }
+            match session.accepted_at {
+                Some(accepted_at) if accepted_at.elapsed() < WebDownloadState::WEB_SESSION_TTL => true,
+                Some(_) => false, // expired
+                None => true, // accepted but no timestamp (shouldn't happen)
+            }
+        });
+        if !valid {
+            // Session expired or invalid — remove it so a stale sessionId
+            // doesn't keep being rejected with the same message.
+            sessions.remove(session_id);
+        }
+        drop(sessions);
         if valid {
-            drop(sessions);
             return Ok(file_list_response(&state, &web, session_id.clone()).await);
         }
     }
@@ -348,6 +394,7 @@ pub(crate) async fn prepare_download(
             WebDownloadSession {
                 ip: client_info.ip,
                 accepted: false,
+                accepted_at: None,
             },
         );
     }
@@ -383,6 +430,7 @@ pub(crate) async fn prepare_download(
         let mut sessions = web.sessions.lock().await;
         if let Some(session) = sessions.get_mut(&session_id) {
             session.accepted = true;
+            session.accepted_at = Some(Instant::now());
         }
     }
     pending_guard.disarm();

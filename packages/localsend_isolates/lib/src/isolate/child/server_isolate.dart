@@ -151,6 +151,16 @@ class HttpServerFileDownloadTargetTask implements BaseHttpServerTask {
   });
 }
 
+/// Removes a web download session from the Rust server,
+/// e.g. because the user closed it on the sending side.
+class HttpServerCancelWebSessionTask implements BaseHttpServerTask {
+  final String sessionId;
+
+  HttpServerCancelWebSessionTask({
+    required this.sessionId,
+  });
+}
+
 /// Fails a pending [HttpServerWebFileDownloadEvent], e.g. because no source
 /// for the file content could be resolved. The download request fails with an
 /// error response. Does nothing if the download was already answered with a
@@ -330,6 +340,15 @@ class HttpServerWebFileDownloadEvent extends HttpServerEvent {
     required this.sessionId,
     required this.fileId,
     required this.file,
+  });
+}
+
+/// A web download session has been removed by the application.
+class HttpServerWebSessionEndEvent extends HttpServerEvent {
+  final String sessionId;
+
+  HttpServerWebSessionEndEvent({
+    required this.sessionId,
   });
 }
 
@@ -548,6 +567,12 @@ Future<void> setupHttpServerIsolate(
                       file: file,
                     ),
                   );
+                case RsServerEvent_WebSessionEnd(:final sessionId):
+                  emit(
+                    HttpServerWebSessionEndEvent(
+                      sessionId: sessionId,
+                    ),
+                  );
                 case RsServerEvent_Show(:final args):
                   emit(HttpServerShowEvent(args: args));
                 case RsServerEvent_ListenerFailed(:final error):
@@ -611,6 +636,13 @@ Future<void> setupHttpServerIsolate(
               .failFileDownload(
                 sessionId: failTask.sessionId,
                 fileId: failTask.fileId,
+              );
+          return;
+        case HttpServerCancelWebSessionTask cancelTask:
+          await ref
+              .read(httpServerProvider)
+              .cancelWebSession(
+                sessionId: cancelTask.sessionId,
               );
           return;
       }

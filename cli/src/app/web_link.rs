@@ -262,6 +262,9 @@ impl App {
                     &format!("Web: {session_id} downloads {}", file.file_name),
                 );
             }
+            WebDownloadEvent::SessionEnd { .. } => {
+                // Session was removed; nothing to do in the CLI.
+            }
         }
     }
 }

@@ -313,9 +313,9 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                                   ),
                                   child: const Icon(Icons.check_circle),
                                 ),
-                              ] else
+                              ] else ...[
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
                                   child: Text(
                                     t.general.accepted,
                                     style: Theme.of(context).textTheme.bodyMedium!.copyWith(
@@ -323,6 +323,17 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                                     ),
                                   ),
                                 ),
+                                TextButton(
+                                  onPressed: () {
+                                    ref.notifier(serverProvider).closeWebDownloadSession(session.sessionId);
+                                  },
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                    iconSize: 24,
+                                  ),
+                                  child: const Icon(Icons.close),
+                                ),
+                              ],
                             ],
                           ),
                         ),

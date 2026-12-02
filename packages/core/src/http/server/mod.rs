@@ -11,7 +11,7 @@ pub use peer_ip::PeerIp;
 use crate::crypto::cert::{fingerprint_from_cert_der, public_key_from_cert_der};
 use crate::http::server::internal::{InternalConfig, InternalState};
 use crate::http::server::v2::ServerEventV2;
-use crate::http::server::web::{WebConfig, WebShare};
+use crate::http::server::web::{WebConfig, WebDownloadState, WebShare};
 use crate::http::state::ClientInfo;
 use common::client_cert_verifier::CustomClientCertVerifier;
 use common::error::AppError;
@@ -131,6 +131,7 @@ impl AppState {
 /// (as opposed to the event channels which are driven by incoming requests).
 pub struct ServerHandle {
     v2: Option<Arc<V2State>>,
+    web: Option<Arc<WebDownloadState>>,
 
     /// The port the listeners are bound to.
     port: u16,
@@ -210,6 +211,18 @@ impl ServerHandle {
             }
             _ => false,
         }
+    }
+
+    /// Removes a web download session, e.g. because the user closed it
+    /// on the sending side. The session is removed from the server's state
+    /// and a [WebDownloadEvent::SessionEnd] event is emitted.
+    ///
+    /// Returns `true` when a session was actually removed.
+    pub async fn cancel_web_session(&self, session_id: &str) -> bool {
+        let Some(web) = &self.web else {
+            return false;
+        };
+        web.remove_session(session_id).await
     }
 }
 
@@ -292,6 +305,7 @@ pub async fn start_with_port(
 
     Ok(ServerHandle {
         v2: state.v2.clone(),
+        web: state.web.share.download().cloned(),
         port: bound_port,
         ipv6_bound,
         task: Mutex::new(Some(task)),

@@ -188,6 +188,45 @@ class SendController {
 
     server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareDownloadDecisionAction(sessionId: sessionId, accept: false));
   }
+
+  /// Removes a web download session from the active list.
+  /// Use to clean up after a session is no longer needed (the browser already
+  /// downloaded the files, or the user dismissed it manually).
+  /// The Rust server forgets the session after 5 minutes of inactivity
+  /// so a page refresh after that requires re-authentication.
+  void closeSession(String sessionId) {
+    final session = server.getStateOrNull()?.webDownloadState?.sessions[sessionId];
+    if (session == null || session.pending) {
+      return;
+    }
+
+    server.setState(
+      (oldState) => oldState!.updateWebDownloadState(
+        (webDownload) => webDownload.copyWith(
+          sessions: {
+            for (final entry in webDownload.sessions.entries)
+              if (entry.key != sessionId) entry.key: entry.value, // remove session
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Handles a [HttpServerWebSessionEndEvent] from the Rust server.
+  /// Removes the session from the Dart state (the Rust server already
+  /// removed it).
+  void onSessionEnd(HttpServerWebSessionEndEvent event) {
+    server.setState(
+      (oldState) => oldState!.updateWebDownloadState(
+        (webDownload) => webDownload.copyWith(
+          sessions: {
+            for (final entry in webDownload.sessions.entries)
+              if (entry.key != event.sessionId) entry.key: entry.value, // remove session
+          },
+        ),
+      ),
+    );
+  }
 }
 
 /// Parses a human-readable device description from a user agent.

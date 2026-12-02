@@ -335,6 +335,12 @@ class ServerService extends Notifier<ServerState?> {
     _sendController.declineRequest(sessionId);
   }
 
+  /// Closes a web download session (removes it from the active list
+  /// and the Rust server so a page refresh requires re-authentication).
+  void closeWebDownloadSession(String sessionId) {
+    _sendController.closeSession(sessionId);
+  }
+
   void _handleEvent(HttpServerEvent event) {
     switch (event) {
       case HttpServerStartedEvent():
@@ -365,6 +371,8 @@ class ServerService extends Notifier<ServerState?> {
       case HttpServerWebFileDownloadEvent():
         // ignore: discarded_futures
         _sendController.onFileDownload(event);
+      case HttpServerWebSessionEndEvent():
+        _sendController.onSessionEnd(event);
       case HttpServerListenerFailedEvent():
         // ignore: discarded_futures
         _restartAfterListenerFailure(event.error);
